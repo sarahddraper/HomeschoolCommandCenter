@@ -570,6 +570,9 @@ body:is([data-look="realm"], [data-look="grid"]) .hero-panel .pts-badge { positi
 .code-card p { margin: 6px 0; }
 .code-in { width: 100%; box-sizing: border-box; font-size: 1.6rem; letter-spacing: .3em; text-align: center; padding: 6px; border: 2px solid #C9A227; border-radius: 8px; }
 .code-msg { min-height: 1.2em; color: #B3261E; font-weight: 700; }
+.xc-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 10px; }
+.xc-pt { font: inherit; font-weight: 700; font-size: 1.05rem; padding: 8px 0; border-radius: 8px; border: 2px solid #C9A227; background: #FFFDF2; color: #2A2110; cursor: pointer; }
+.xc-pt[aria-checked="true"] { background: #F2C14E; border-color: #8A5A00; }
 .code-card .row { display: flex; gap: 8px; justify-content: flex-end; }
 /* Sylvanas stands upright while she climbs */
 body .hero-panel .quest { --w: 94px; }
@@ -1289,9 +1292,10 @@ window.HUB = {
     { id: "xc-2026-10-23-kid1", kid: "kid1", key: "xc|2026-10-23|0" },
     { id: "xc-2026-10-23-kid2", kid: "kid2", key: "xc|2026-10-23|0" }
   ],
+  // points: the most Mom can give each kid. She picks 10, 20, 30... up to it when she checks it off.
   extraCredit: [
-    { subject: "shakespeare", day: "Fri", text: "Recite your Shakespeare passage out loud for Mom", points: 10 },
-    { subject: "bible", day: "Fri", text: "Recite your Books of the Bible lines out loud for Mom", points: 10 }
+    { subject: "shakespeare", day: "Fri", text: "Recite your Shakespeare passage out loud for Mom", points: { kid1: 80, kid2: 60 } },
+    { subject: "bible", day: "Fri", text: "Recite your Books of the Bible lines out loud for Mom", points: { kid1: 80, kid2: 60 } }
   ],
   weekly: [
     { subject: "spelling", title: "Spelling Test Practice Sheet", oldTitle: "Spelling Practice Sheet #2", day: "Fri", notes: "Printed sheet" }
@@ -1618,27 +1622,53 @@ window.HUB = {
         return day === key && (!e.x.subject || mine.indexOf(e.x.subject) >= 0);
       });
   }
+  // Points Mom picked are saved in the check mark itself: "xc|2026-12-11|1|40" = 40 points.
+  // Older check marks without a number were worth 10.
   function pointsTotal() {
-    var m = doneMap(), total = 0, k, list = H.extraCredit || [];
-    for (k in m) if (k.indexOf("xc|") === 0) { var x = list[+k.split("|")[2]]; total += x ? x.points || 0 : 0; }
+    var m = doneMap(), total = 0, k;
+    for (k in m) if (k.indexOf("xc|") === 0) { var p = k.split("|"); total += p[3] ? +p[3] || 0 : 10; }
     return total;
   }
+  function xcMax(x) {
+    var p = x && x.points, id = state.kid ? state.kid.id : "";
+    return typeof p === "object" && p ? p[id] || 10 : p || 10;
+  }
+  // The check mark saved for an extra credit (with or without its points), or ""
+  function xcKey(base) {
+    var m = doneMap(), k;
+    if (m[base]) return base;
+    for (k in m) if (k.indexOf(base + "|") === 0) return k;
+    return "";
+  }
+  function xcGot(base) { var k = xcKey(base), p = k.split("|"); return !k ? 0 : p[3] ? +p[3] || 0 : 10; }
   function codeOk(c) { var h = 7; for (var i = 0; i < c.length; i++) h = (h * 31 + c.charCodeAt(i)) % 1000003; return h === 1868; }
-  function askCode(key, adding) {
+  function askCode(key, adding, maxPts) {
     var old = document.querySelector(".code-pop"); if (old) old.remove();
     var pop = document.createElement("div");
     pop.className = "code-pop";
-    pop.innerHTML = '<form class="code-card" role="dialog" aria-label="Mom\'s code"><b>Mom\'s code</b><p>' + (adding ? "Mom, type the code to add the points." : "Mom, type the code to take the points back off.") + "</p>" +
+    pop.innerHTML = '<form class="code-card" role="dialog" aria-label="Mom\'s code"><b>Mom\'s code</b><p>' + (adding ? "Mom, pick the points and type the code." : "Mom, type the code to take the points back off.") + "</p>" +
+      (adding && maxPts ? '<div class="xc-pick" role="radiogroup" aria-label="Points">' + (function () { var h = ""; for (var p = 10; p <= maxPts; p += 10) h += '<button type="button" role="radio" class="xc-pt" aria-checked="' + (p === maxPts) + '" data-pts="' + p + '">' + p + "</button>"; return h; })() + "</div>" : "") +
       '<input class="code-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="Code">' +
       '<p class="code-msg" aria-live="polite"></p><div class="row"><button type="button" class="btn code-cancel">Cancel</button><button class="btn btn-sun">OK</button></div></form>';
     document.body.appendChild(pop);
-    var input = pop.querySelector(".code-in"); input.focus();
+    var input = pop.querySelector(".code-in"), pts = maxPts || 0;
+    Array.prototype.forEach.call(pop.querySelectorAll(".xc-pt"), function (b) {
+      b.onclick = function () {
+        pts = +b.dataset.pts;
+        Array.prototype.forEach.call(pop.querySelectorAll(".xc-pt"), function (o) { o.setAttribute("aria-checked", o === b); });
+        input.focus();
+      };
+    });
+    input.focus();
     pop.querySelector(".code-cancel").onclick = function () { pop.remove(); };
     pop.addEventListener("click", function (e) { if (e.target === pop) pop.remove(); });
     pop.querySelector("form").onsubmit = function (e) {
       e.preventDefault();
       if (!codeOk(input.value.trim())) { pop.querySelector(".code-msg").textContent = "That's not the code."; input.value = ""; input.focus(); return; }
-      pop.remove(); toggle(key);
+      pop.remove();
+      if (maxPts && adding) setDone(key + "|" + pts, true);
+      else if (maxPts) { var had = xcKey(key); if (had) setDone(had, false); }
+      else toggle(key);
       var y = window.scrollY; render(); window.scrollTo(0, y);
       if (adding) { try { confettiBurst(); } catch (er) {} }
     };
@@ -1942,9 +1972,9 @@ window.HUB = {
     if (extras.length) {
       xcHtml = '<section class="panel extra-credit"><h2>&#11088; Extra credit</h2><p class="muted">Bonus points! Mom checks this off with her code.</p><ul class="checks">' +
         extras.map(function (e) {
-          var on = isDone(e.key);
-          return '<li class="item"><button class="check" role="checkbox" aria-checked="' + on + '" data-action="xc" data-key="' + esc(e.key) + '">' +
-            '<span class="box" aria-hidden="true"></span><span class="txt">' + esc(e.x.text) + '</span> <b class="xc-pts">+' + (e.x.points || 0) + " points</b></button></li>";
+          var on = !!xcKey(e.key);
+          return '<li class="item"><button class="check" role="checkbox" aria-checked="' + on + '" data-action="xc" data-key="' + esc(e.key) + '" data-max="' + xcMax(e.x) + '">' +
+            '<span class="box" aria-hidden="true"></span><span class="txt">' + esc(e.x.text) + '</span> <b class="xc-pts">' + (on ? "+" + xcGot(e.key) + " points" : "Up to " + xcMax(e.x) + " points") + "</b></button></li>";
         }).join("") + "</ul></section>";
     }
 
@@ -3590,7 +3620,7 @@ window.HUB = {
       var again = view.querySelector('[data-key="' + CSS.escape(el.dataset.key) + '"]');
       if (again) again.focus({ preventScroll: true });
     } else if (a === "xc") {
-      askCode(el.dataset.key, !isDone(el.dataset.key));
+      askCode(el.dataset.key, !xcKey(el.dataset.key), +el.dataset.max || 0);
     } else if (a === "slay") {
       var boss = view.querySelector(".boss"), hero = view.querySelector(".sylv");
       var flight = 0;
