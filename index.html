@@ -1292,6 +1292,8 @@ window.HUB = {
     { id: "xc-2026-10-23-kid1", kid: "kid1", key: "xc|2026-10-23|0" },
     { id: "xc-2026-10-23-kid2", kid: "kid2", key: "xc|2026-10-23|0" }
   ],
+  // Points total starts over: only extra credit on or after this date counts (Sarah asked 12/11 to reset on Mon 12/14)
+  pointsSince: "2026-12-14",
   // points: the most Mom can give each kid. She picks 10, 20, 30... up to it when she checks it off.
   extraCredit: [
     { subject: "shakespeare", day: "Fri", text: "Recite your Shakespeare passage out loud for Mom", points: { kid1: 100, kid2: 100 } },
@@ -1626,7 +1628,7 @@ window.HUB = {
   // Older check marks without a number were worth 10.
   function pointsTotal() {
     var m = doneMap(), total = 0, k;
-    for (k in m) if (k.indexOf("xc|") === 0) { var p = k.split("|"); total += p[3] ? +p[3] || 0 : 10; }
+    for (k in m) if (k.indexOf("xc|") === 0) { var p = k.split("|"); if (H.pointsSince && ymd(today) >= H.pointsSince && p[1] < H.pointsSince) continue; total += p[3] ? +p[3] || 0 : 10; }
     return total;
   }
   function xcMax(x) {
